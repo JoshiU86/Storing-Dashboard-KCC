@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KCC Message Board</title>
+
+<!-- Firebase SDK's voor realtime updates op afstand -->
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+
+<style>
+:root {
+    --bg-dark: #0f172a;
+    --card-bg: #1e293b;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+
+    --storing-color: #ef4444;
+    --storing-bg: rgba(239, 68, 68, 0.15);
+
+    --opgelost-color: #22c55e;
+    --opgelost-bg: rgba(34, 197, 94, 0.15);
+
+    --werkwijze-color: #38bdf8;
+    --werkwijze-bg: rgba(56, 189, 248, 0.15);
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+body {
+    background: var(--bg-dark);
+    min-height: 100vh;
+    padding: 28px;
+    color: var(--text-main);
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+/* Header */
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--card-bg);
+    padding: 20px 30px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.title {
+    font-size: 38px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.clock {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.admin-toggle-btn {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-muted);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.admin-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    color: white;
+}
+
+/* Beheerpaneel (verborgen op TV tenzij ?beheer in URL of via knop) */
+.admin-panel {
+    display: none;
+    background: #1e293b;
+    border: 2px solid #38bdf8;
+    border-radius: 18px;
+    padding: 24px;
+    gap: 16px;
+    flex-direction: column;
+}
+
+.admin-panel.active {
+    display: flex;
+}
+
+.admin-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.admin-header h2 {
+    font-size: 22px;
+    color: #38bdf8;
+}
+
+.admin-form {
+    display: grid;
+    grid-template-columns: 240px 1fr 2fr auto;
+    gap: 14px;
+    align-items: center;
+}
+
+.admin-form select,
+.admin-form input {
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 10px;
+    padding: 14px 16px;
+    color: white;
+    font-size: 16px;
+    outline: none;
+}
+
+.admin-form select:focus,
+.admin-form input:focus {
+    border-color: #38bdf8;
+}
+
+.btn {
+    padding: 14px 24px;
+    border-radius: 10px;
+    border: none;
+    font-weight: 700;
+    font-size: 16px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.btn-primary {
+    background: #0284c7;
+    color: white;
+}
+.btn-primary:hover { background: #0369a1; }
+
+/* Berichten Overzicht */
+.board {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(550px, 1fr));
+    gap: 24px;
+    flex: 1;
+    align-content: start;
+}
+
+.empty-state {
+    grid-column: 1 / -1;
+    background: var(--card-bg);
+    border-radius: 20px;
+    padding: 60px;
+    text-align: center;
+    font-size: 28px;
+    color: var(--text-muted);
+    border: 1px dashed rgba(255, 255, 255, 0.15);
+}
+
+/* Bericht Kaart */
+.message-card {
+    background: var(--card-bg);
+    border-radius: 20px;
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    border-left: 12px solid transparent;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    position: relative;
+}
+
+.message-card.storing {
+    border-left-color: var(--storing-color);
+    background: linear-gradient(90deg, var(--storing-bg) 0%, var(--card-bg) 35%);
+}
+
+.message-card.opgelost {
+    border-left-color: var(--opgelost-color);
+    background: linear-gradient(90deg, var(--opgelost-bg) 0%, var(--card-bg) 35%);
+}
+
+.message-card.werkwijze {
+    border-left-color: var(--werkwijze-color);
+    background: linear-gradient(90deg, var(--werkwijze-bg) 0%, var(--card-bg) 35%);
+}
+
+.card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.badge {
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+.badge.storing { background: var(--storing-color); color: #fff; }
+.badge.opgelost { background: var(--opgelost-color); color: #052e16; }
+.badge.werkwijze { background: var(--werkwijze-color); color: #082f49; }
+
+.timestamp {
+    font-size: 18px;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.card-title {
+    font-size: 32px;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.2;
+}
+
+.card-body {
+    font-size: 24px;
+    color: #e2e8f0;
+    line-height: 1.45;
+}
+
+/* Actieknoppen op kaart (alleen zichtbaar in beheermodus) */
+.card-actions {
+    display: none;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+body.admin-mode .card-actions {
+    display: flex;
+}
+
+.btn-small {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: none;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.btn-resolve {
+    background: var(--opgelost-color);
+    color: #052e16;
+}
+
+.btn-delete {
+    background: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    margin-left: auto;
+}
+.btn-delete:hover {
+    background: var(--storing-color);
+    color: white;
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+    <div class="title">KCC MESSAGE BOARD</div>
+    <div class="header-right">
+        <div class="clock" id="clock">--:--</div>
+        <button class="admin-toggle-btn" onclick="toggleAdmin()">Beheer</button>
+    </div>
+</div>
+
+<!-- Beheerpaneel -->
+<div class="admin-panel" id="adminPanel">
+    <div class="admin-header">
+        <h2>Nieuwe melding plaatsen op het bord</h2>
+        <span id="dbStatus" style="font-size: 14px; color: #94a3b8;"></span>
+    </div>
+    <div class="admin-form">
+        <select id="msgType">
+            <option value="storing">ACTIEVE STORING</option>
+            <option value="opgelost">STORING OPGELOST</option>
+            <option value="werkwijze">WERKWIJZE / UPDATE</option>
+        </select>
+        <input type="text" id="msgTitle" placeholder="Onderwerp (bijv. Autoline / Werkwijze)">
+        <input type="text" id="msgBody" placeholder="Toelichting (bijv. Storing is verholpen, je kunt weer inloggen)">
+        <button class="btn btn-primary" onclick="addMessage()">Plaatsen</button>
+    </div>
+</div>
+
+<!-- Berichten Bord -->
+<div class="board" id="board"></div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyAuPu7crXIBmdi6ZRjafLrcdh8K-JrbPp0",
+  authDomain: "kcc-dashboard-c048e.firebaseapp.com",
+  databaseURL: "https://kcc-dashboard-c048e-default-rtdb.firebaseio.com",
+  projectId: "kcc-dashboard-c048e",
+  storageBucket: "kcc-dashboard-c048e.firebasestorage.app",
+  messagingSenderId: "982384462566",
+  appId: "1:982384462566:web:35671d0c92a35cafee4927",
+  measurementId: "G-RBET2GXTTE"
+};
+
+let useFirebase = false;
+let dbRef = null;
+let messages = [];
+
+if (firebaseConfig.databaseURL && firebaseConfig.databaseURL !== "") {
+    firebase.initializeApp(firebaseConfig);
+    dbRef = firebase.database().ref("kcc_messages");
+    useFirebase = true;
+    document.getElementById("dbStatus").innerText = "Verbonden met live database (updates op afstand actief)";
+} else {
+    document.getElementById("dbStatus").innerText = "Lokale modus (vul Firebase in voor updates op afstand)";
+}
+
+// Check of ?beheer in de URL staat
+if (window.location.search.includes("beheer")) {
+    toggleAdmin(true);
+}
+
+function toggleAdmin(forceOpen = false) {
+    const panel = document.getElementById("adminPanel");
+    if (forceOpen || !panel.classList.contains("active")) {
+        panel.classList.add("active");
+        document.body.classList.add("admin-mode");
+    } else {
+        panel.classList.remove("active");
+        document.body.classList.remove("admin-mode");
+    }
+}
+
+function getBadgeText(type) {
+    if (type === "storing") return "ACTIEVE STORING";
+    if (type === "opgelost") return "STORING OPGELOST";
+    return "WERKWIJZE / MEDEDELING";
+}
+
+function formatTime() {
+    const now = new Date();
+    const dag = now.toLocaleDateString("nl-NL", { day: '2-digit', month: '2-digit' });
+    const tijd = now.toLocaleTimeString("nl-NL", { hour: '2-digit', minute: '2-digit' });
+    return `${dag} om ${tijd}`;
+}
+
+function renderBoard() {
+    const board = document.getElementById("board");
+    board.innerHTML = "";
+
+    if (!messages || messages.length === 0) {
+        board.innerHTML = `<div class="empty-state">Geen actieve meldingen of bijzonderheden voor het KCC</div>`;
+        return;
+    }
+
+    // Sorteer: Actieve storingen bovenaan, daarna op tijd (nieuwste eerst)
+    const sorted = [...messages].sort((a, b) => {
+        if (a.type === "storing" && b.type !== "storing") return -1;
+        if (a.type !== "storing" && b.type === "storing") return 1;
+        return b.id - a.id;
+    });
+
+    sorted.forEach(msg => {
+        const resolveBtn = msg.type === "storing"
+            ? `<button class="btn-small btn-resolve" onclick="markAsResolved('${msg.id}')">Markeer als Opgelost</button>`
+            : "";
+
+        board.innerHTML += `
+            <div class="message-card ${msg.type}">
+                <div class="card-top">
+                    <span class="badge ${msg.type}">${getBadgeText(msg.type)}</span>
+                    <span class="timestamp">${msg.time}</span>
+                </div>
+                <div class="card-title">${msg.title}</div>
+                <div class="card-body">${msg.body}</div>
+                <div class="card-actions">
+                    ${resolveBtn}
+                    <button class="btn-small btn-delete" onclick="deleteMessage('${msg.id}')">Verwijderen</button>
+                </div>
+            </div>
+        `;
+    });
+}
+
+function syncData() {
+    if (useFirebase) {
+        dbRef.set(messages);
+    } else {
+        localStorage.setItem("kccMessageBoard", JSON.stringify(messages));
+        renderBoard();
+    }
+}
+
+function addMessage() {
+    const type = document.getElementById("msgType").value;
+    const title = document.getElementById("msgTitle").value.trim();
+    const body = document.getElementById("msgBody").value.trim();
+
+    if (!title) {
+        alert("Vul in ieder geval een onderwerp in.");
+        return;
+    }
+
+    const newMsg = {
+        id: Date.now().toString(),
+        type: type,
+        title: title,
+        body: body,
+        time: formatTime()
+    };
+
+    messages.push(newMsg);
+    syncData();
+
+    document.getElementById("msgTitle").value = "";
+    document.getElementById("msgBody").value = "";
+}
+
+function markAsResolved(id) {
+    const index = messages.findIndex(m => m.id === id);
+    if (index !== -1) {
+        messages[index].type = "opgelost";
+        messages[index].time = "Opgelost op " + formatTime();
+        syncData();
+    }
+}
+
+function deleteMessage(id) {
+    messages = messages.filter(m => m.id !== id);
+    syncData();
+}
+
+// Data inladen bij opstarten
+if (useFirebase) {
+    dbRef.on("value", (snapshot) => {
+        const data = snapshot.val();
+        messages = data ? Object.values(data) : [];
+        renderBoard();
+    });
+} else {
+    messages = JSON.parse(localStorage.getItem("kccMessageBoard")) || [];
+    renderBoard();
+}
+
+// Klok rechtsboven updaten
+function updateClock() {
+    document.getElementById("clock").innerText = new Date().toLocaleTimeString("nl-NL", { hour: '2-digit', minute: '2-digit' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+</script>
+
+</body>
+</html>
