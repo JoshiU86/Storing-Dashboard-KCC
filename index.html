@@ -89,7 +89,7 @@ body {
     color: white;
 }
 
-/* Beheerpaneel (verborgen op TV tenzij ?beheer in URL of via knop) */
+/* Beheerpaneel */
 .admin-panel {
     display: none;
     background: #1e293b;
@@ -117,13 +117,21 @@ body {
 
 .admin-form {
     display: grid;
-    grid-template-columns: 240px 1fr 2fr auto;
+    grid-template-columns: 230px 1fr 2fr;
     gap: 14px;
     align-items: center;
 }
 
+.admin-form-bottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
 .admin-form select,
-.admin-form input {
+.admin-form input[type="text"] {
     background: #0f172a;
     border: 1px solid #475569;
     border-radius: 10px;
@@ -131,11 +139,51 @@ body {
     color: white;
     font-size: 16px;
     outline: none;
+    width: 100%;
 }
 
 .admin-form select:focus,
-.admin-form input:focus {
+.admin-form input[type="text"]:focus {
     border-color: #38bdf8;
+}
+
+.image-upload-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: #0f172a;
+    border: 1px dashed #475569;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 14px;
+    color: var(--text-muted);
+}
+
+.image-upload-group input[type="file"] {
+    color: #e2e8f0;
+    font-size: 14px;
+}
+
+.preview-wrapper {
+    display: none;
+    align-items: center;
+    gap: 10px;
+}
+
+.preview-wrapper.visible {
+    display: flex;
+}
+
+.preview-wrapper img {
+    height: 44px;
+    border-radius: 6px;
+    border: 1px solid #475569;
+}
+
+.form-buttons {
+    display: flex;
+    gap: 10px;
+    margin-left: auto;
 }
 
 .btn {
@@ -153,6 +201,13 @@ body {
     color: white;
 }
 .btn-primary:hover { background: #0369a1; }
+
+.btn-cancel {
+    display: none;
+    background: #475569;
+    color: white;
+}
+.btn-cancel:hover { background: #64748b; }
 
 /* Berichten Overzicht */
 .board {
@@ -238,13 +293,25 @@ body {
     font-size: 24px;
     color: #e2e8f0;
     line-height: 1.45;
+    white-space: pre-line;
+}
+
+.card-image {
+    margin-top: 6px;
+    max-width: 100%;
+    max-height: 360px;
+    object-fit: contain;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(15, 23, 42, 0.6);
+    align-self: flex-start;
 }
 
 /* Actieknoppen op kaart (alleen zichtbaar in beheermodus) */
 .card-actions {
     display: none;
     gap: 10px;
-    margin-top: 10px;
+    margin-top: auto;
     padding-top: 16px;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
@@ -265,6 +332,15 @@ body.admin-mode .card-actions {
 .btn-resolve {
     background: var(--opgelost-color);
     color: #052e16;
+}
+
+.btn-edit {
+    background: #334155;
+    color: #f8fafc;
+    border: 1px solid #475569;
+}
+.btn-edit:hover {
+    background: #475569;
 }
 
 .btn-delete {
@@ -292,9 +368,10 @@ body.admin-mode .card-actions {
 <!-- Beheerpaneel -->
 <div class="admin-panel" id="adminPanel">
     <div class="admin-header">
-        <h2>Nieuwe melding plaatsen op het bord</h2>
+        <h2 id="formHeading">Nieuwe melding plaatsen op het bord</h2>
         <span id="dbStatus" style="font-size: 14px; color: #94a3b8;"></span>
     </div>
+
     <div class="admin-form">
         <select id="msgType">
             <option value="storing">ACTIEVE STORING</option>
@@ -302,8 +379,23 @@ body.admin-mode .card-actions {
             <option value="werkwijze">WERKWIJZE / UPDATE</option>
         </select>
         <input type="text" id="msgTitle" placeholder="Onderwerp (bijv. Autoline / Werkwijze)">
-        <input type="text" id="msgBody" placeholder="Toelichting (bijv. Storing is verholpen, je kunt weer inloggen)">
-        <button class="btn btn-primary" onclick="addMessage()">Plaatsen</button>
+        <input type="text" id="msgBody" placeholder="Toelichting (of plak hier een screenshot met Ctrl+V)">
+    </div>
+
+    <div class="admin-form-bottom">
+        <div class="image-upload-group">
+            <label for="msgImageInput" style="font-weight: 600; color: #e2e8f0;">Afbeelding (optioneel):</label>
+            <input type="file" id="msgImageInput" accept="image/*" onchange="handleImageUpload(event)">
+            <div class="preview-wrapper" id="previewWrapper">
+                <img id="imagePreview" src="" alt="Voorbeeld">
+                <button type="button" class="btn-small btn-delete" style="margin-left:0;" onclick="clearImage()">X</button>
+            </div>
+        </div>
+
+        <div class="form-buttons">
+            <button type="button" class="btn btn-cancel" id="cancelEditBtn" onclick="resetForm()">Annuleren</button>
+            <button type="button" class="btn btn-primary" id="submitBtn" onclick="saveMessage()">Plaatsen</button>
+        </div>
     </div>
 </div>
 
@@ -325,6 +417,8 @@ const firebaseConfig = {
 let useFirebase = false;
 let dbRef = null;
 let messages = [];
+let editingId = null;
+let currentImageBase64 = "";
 
 if (firebaseConfig.databaseURL && firebaseConfig.databaseURL !== "") {
     firebase.initializeApp(firebaseConfig);
@@ -332,10 +426,9 @@ if (firebaseConfig.databaseURL && firebaseConfig.databaseURL !== "") {
     useFirebase = true;
     document.getElementById("dbStatus").innerText = "Verbonden met live database (updates op afstand actief)";
 } else {
-    document.getElementById("dbStatus").innerText = "Lokale modus (vul Firebase in voor updates op afstand)";
+    document.getElementById("dbStatus").innerText = "Lokale modus";
 }
 
-// Check of ?beheer in de URL staat
 if (window.location.search.includes("beheer")) {
     toggleAdmin(true);
 }
@@ -348,6 +441,7 @@ function toggleAdmin(forceOpen = false) {
     } else {
         panel.classList.remove("active");
         document.body.classList.remove("admin-mode");
+        resetForm();
     }
 }
 
@@ -364,6 +458,72 @@ function formatTime() {
     return `${dag} om ${tijd}`;
 }
 
+// Afbeelding verkleinen zodat hij snel en licht in Firebase past
+function processImageFile(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+            const canvas = document.createElement("canvas");
+            const maxWidth = 850;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > maxWidth) {
+                height = Math.round((height * maxWidth) / width);
+                width = maxWidth;
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+
+            currentImageBase64 = canvas.toDataURL("image/jpeg", 0.8);
+            showImagePreview(currentImageBase64);
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function handleImageUpload(event) {
+    const file = event.target.files[0];
+    processImageFile(file);
+}
+
+// Screenshot plakken met Ctrl+V ondersteunen
+document.getElementById("adminPanel").addEventListener("paste", function(event) {
+    const items = (event.clipboardData || event.originalEvent.clipboardData).items;
+    for (let item of items) {
+        if (item.type.indexOf("image") !== -1) {
+            const file = item.getAsFile();
+            processImageFile(file);
+            break;
+        }
+    }
+});
+
+function showImagePreview(base64) {
+    const wrapper = document.getElementById("previewWrapper");
+    const preview = document.getElementById("imagePreview");
+    if (base64) {
+        preview.src = base64;
+        wrapper.classList.add("visible");
+    } else {
+        preview.src = "";
+        wrapper.classList.remove("visible");
+    }
+}
+
+function clearImage() {
+    currentImageBase64 = "";
+    document.getElementById("msgImageInput").value = "";
+    showImagePreview("");
+}
+
 function renderBoard() {
     const board = document.getElementById("board");
     board.innerHTML = "";
@@ -373,7 +533,6 @@ function renderBoard() {
         return;
     }
 
-    // Sorteer: Actieve storingen bovenaan, daarna op tijd (nieuwste eerst)
     const sorted = [...messages].sort((a, b) => {
         if (a.type === "storing" && b.type !== "storing") return -1;
         if (a.type !== "storing" && b.type === "storing") return 1;
@@ -385,6 +544,10 @@ function renderBoard() {
             ? `<button class="btn-small btn-resolve" onclick="markAsResolved('${msg.id}')">Markeer als Opgelost</button>`
             : "";
 
+        const imgHtml = msg.image
+            ? `<img class="card-image" src="${msg.image}" alt="Bijlage">`
+            : "";
+
         board.innerHTML += `
             <div class="message-card ${msg.type}">
                 <div class="card-top">
@@ -393,8 +556,10 @@ function renderBoard() {
                 </div>
                 <div class="card-title">${msg.title}</div>
                 <div class="card-body">${msg.body}</div>
+                ${imgHtml}
                 <div class="card-actions">
                     ${resolveBtn}
+                    <button class="btn-small btn-edit" onclick="editMessage('${msg.id}')">Bewerken</button>
                     <button class="btn-small btn-delete" onclick="deleteMessage('${msg.id}')">Verwijderen</button>
                 </div>
             </div>
@@ -411,7 +576,7 @@ function syncData() {
     }
 }
 
-function addMessage() {
+function saveMessage() {
     const type = document.getElementById("msgType").value;
     const title = document.getElementById("msgTitle").value.trim();
     const body = document.getElementById("msgBody").value.trim();
@@ -421,19 +586,60 @@ function addMessage() {
         return;
     }
 
-    const newMsg = {
-        id: Date.now().toString(),
-        type: type,
-        title: title,
-        body: body,
-        time: formatTime()
-    };
+    if (editingId) {
+        const index = messages.findIndex(m => m.id === editingId);
+        if (index !== -1) {
+            messages[index].type = type;
+            messages[index].title = title;
+            messages[index].body = body;
+            messages[index].image = currentImageBase64 || "";
+            messages[index].time = "Bewerkt op " + formatTime();
+        }
+    } else {
+        const newMsg = {
+            id: Date.now().toString(),
+            type: type,
+            title: title,
+            body: body,
+            image: currentImageBase64 || "",
+            time: formatTime()
+        };
+        messages.push(newMsg);
+    }
 
-    messages.push(newMsg);
     syncData();
+    resetForm();
+}
 
+function editMessage(id) {
+    const msg = messages.find(m => m.id === id);
+    if (!msg) return;
+
+    editingId = id;
+    document.getElementById("msgType").value = msg.type;
+    document.getElementById("msgTitle").value = msg.title;
+    document.getElementById("msgBody").value = msg.body;
+
+    currentImageBase64 = msg.image || "";
+    showImagePreview(currentImageBase64);
+
+    document.getElementById("formHeading").innerText = "Melding bewerken";
+    document.getElementById("submitBtn").innerText = "Wijziging opslaan";
+    document.getElementById("cancelEditBtn").style.display = "inline-block";
+
+    document.getElementById("adminPanel").scrollIntoView({ behavior: "smooth" });
+}
+
+function resetForm() {
+    editingId = null;
+    document.getElementById("msgType").value = "storing";
     document.getElementById("msgTitle").value = "";
     document.getElementById("msgBody").value = "";
+    clearImage();
+
+    document.getElementById("formHeading").innerText = "Nieuwe melding plaatsen op het bord";
+    document.getElementById("submitBtn").innerText = "Plaatsen";
+    document.getElementById("cancelEditBtn").style.display = "none";
 }
 
 function markAsResolved(id) {
@@ -446,6 +652,7 @@ function markAsResolved(id) {
 }
 
 function deleteMessage(id) {
+    if (editingId === id) resetForm();
     messages = messages.filter(m => m.id !== id);
     syncData();
 }
